@@ -1,0 +1,40 @@
+{
+  "brand": {
+    "name": "AI 每日一课",
+    "handle": "@AI每日一课",
+    "tagline": "每天一个普通人用得上的 AI 技巧",
+    "footer": "关注我 · 每天学会一个马上能用的 AI 技巧"
+  },
+  "content": {
+    "audience": "对 AI 感兴趣但不懂技术的普通人：上班族、宝妈、小店主、学生家长",
+    "tone": "像朋友聊天一样口语化；具体、给步骤、能直接照做；不堆术语，不吹牛，不贩卖焦虑",
+    "total_cards": 8,
+    "max_title_chars": 20,
+    "image_width": 1080,
+    "image_height": 1440
+  },
+  "deepseek": {
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "temperature": 0.85,
+    "max_tokens": 4096,
+    "timeout_seconds": 120,
+    "max_retries": 2
+  },
+  "douyin": {
+    "creator_home_url": "https://creator.douyin.com/",
+    "upload_url": "https://creator.douyin.com/creator-micro/content/upload",
+    "image_upload_url": "https://creator.douyin.com/creator-micro/content/upload?default-tab=3",
+    "user_data_dir": "profile/douyin",
+    "browser_channel": "chrome",
+    "publish_mode": "scheduled",
+    "login_timeout_minutes": 10,
+    "confirm_timeout_minutes": 240
+  },
+  "schedule": {
+    "time": "18:30",
+    "publish_time": "19:00",
+    "max_wait_minutes": 240,
+    "task_name": "DouyinAIBloggerDaily"
+  }
+}
