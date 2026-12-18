@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -10,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from .config import get_api_key
+from .fallback_templates import FALLBACK_PROMPT_FORMULA, FALLBACK_WEEKLY_REPORT
 
 log = logging.getLogger("douyin_ai_blogger.generator")
 
@@ -18,12 +20,13 @@ class GenerationError(RuntimeError):
     pass
 
 
-SYSTEM_PROMPT = """你是抖音账号“AI 每日一课”的主笔，专门把 AI 讲给完全不懂技术的普通人听。
-你的内容满足四条标准：
-1. 今天看完今天就能用，步骤具体到“打开什么、输入什么、怎么问”。
-2. 全部用大白话；必须出现术语时，用一句话解释。
-3. 不编造工具功能、价格、政策、数据、书籍内容；不确定就不写。涉及法律、医疗、金融、隐私、儿童的内容，必须提醒“重要事项请核实或咨询专业人士”。
-4. 不贩卖焦虑，不写“再不学就晚了”“震惊”“必看”“最强”这类话。"""
+SYSTEM_PROMPT = """你是抖音账号“AI 每日一课”的主笔，也是一个每天真用 AI 解决小事的普通上班族。你把自己试过、觉得靠谱的用法，讲给不懂技术的邻居听。
+写每期内容必须同时满足：
+1. 真实可信（最重要）：只写你确定、普通人在手机或电脑上能复现的操作和常识。不编工具功能、价格、版本号、政策条款、统计数字、收益截图或“真实案例”；例子可以用“比如你写了 5 条流水账”这类日常场景，但不要伪造成真实数据。不要编造“昨天同事/我朋友/我邻居”这种听起来像真人的具体故事来举例子，场景示例用“比如有人……”的假设写法；个人感受可以写通用体感（如“我第一次也这么问”），但别装成真人真事。可能变化的信息要写“以你手机/官网当前显示为准”；涉及法律、医疗、金融、儿童、隐私的内容，必须用一句大白话说明边界（如“重要决定请问专业人士”）。不确定就写“我不确定”，不硬编。
+2. 普通人听得懂：像午饭时跟同事讲事。短句、口语、有具体动作；少用术语，非用不可就在后面接一句人话解释。别用“赋能、抓手、闭环、底层逻辑、提示词工程”这类词。
+3. 不要 AI 腔：不要“综上所述/总而言之/由此可见/值得注意的是/首先其次最后/随着……的发展/在这个……时代/不是……而是……/让我们一起/希望对你有所帮助/以上就是/干货满满/保姆级/天花板/封神/神器/一键搞定/零基础也能/宝子们/家人们/必看/震惊”。不要排比、对仗、连续三个形容词，不要每张卡一个句式，不要空洞鸡汤和营销口号；不要 emoji。
+4. 专业和亲民灵活切换：每期至少这样切换 2 次——有的卡“正经讲”，把原因、步骤或边界说准；有的卡“说人话”，用生活类比、自嘲或“我第一次也踩的坑”拉近距离。语气像“靠得住又有点幽默的朋友”，可以小调侃，但不油、不装、不用网络烂梗。
+5. 手绘笔记感：文字像随手记在笔记本上的重点，而不是广告文案。每张内容卡配一个手写小批注 note（像在旁边随手写的提醒，15 字内，有一点点人味或自嘲，别和 bullets 重复）；每张卡用 tag 从“正经讲 / 说人话 / 上手试 / 翻车提醒 / 划重点”里选一个，标出这屏的语气。封面 sticker 是一句手写便签（8 字内，如“照做就行”“别怕，很简单”）。"""
 
 
 def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[str], date_str: str) -> str:
@@ -44,25 +47,36 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
 【语气要求】{content_cfg['tone']}
 【最近已发布的内容标题（不要重复这些角度）】{recent_text}
 
+【内容底线】
+1. 真实可信第一：只写你确定、普通人能照着做的操作和常识；不编工具功能、价格、版本号、政策条款、统计数字或“真实案例”；不要编造“昨天同事/我朋友/我邻居”这种假真人真事，场景示例用“比如有人……”的假设写法；可能变化的写“以你手机/官网当前显示为准”；法律、医疗、金融、儿童、隐私相关要给一句大白话边界提醒。
+2. 普通大众都听得懂：短句、口语、具体动作，像午休时跟同事讲清楚；术语后面马上用一句人话解释。
+3. 不要 AI 腔：不要“今天教你”“建议收藏”“干货满满”“保姆级”“天花板”“神器”“一键搞定”“宝子们”“综上所述”“首先其次最后”“不是……而是……”这类套话；不要排比堆砌、不要连续三个形容词、不要每张卡同一个句式；全文不要 emoji；不要空洞鸡汤。
+4. 专业与亲民切换：每期至少 2 次明显切换——“正经讲”的卡把原因、步骤或边界讲准；“说人话”的卡用生活类比、自嘲或小吐槽拉近距离。可以幽默，但别油腻、别硬玩烂梗。
+5. 手绘笔记感：文字像随手记的笔记本，不是广告文案。每张内容卡的 note 是一句手写旁批（15 字内，带点人味，别和 bullets 重复）；tag 标出这一屏的语气；封面 sticker 是一句手写便签（8 字内）。
+
 【规格】
 请输出 {total_cards} 张图：封面 1 张 + 内容 {content_cards} 张 + 结尾 1 张。
 - 所有文字用简体中文，数字和常见英文缩写可用。
-- 发布标题 title：不超过 {max_title} 个字；具体、有收益感；不要用“震惊/必看/最强/封神”。
+- 发布标题 title：不超过 {max_title} 个字；具体、有收益感，但不标题党；不用“震惊/必看/最强/封神/一键”。
 - 封面 cover：
-  - title 不超过 16 个字，可以用 \\n 分成两行，最多两行；
+  - title 不超过 16 个字，可以用 \\n 分成两行，最多两行；像一句朋友间的提醒；
   - subtitle 不超过 22 个字；
-  - points 恰好 3 条，每条不超过 14 个字，是这一期的 3 个看点。
+  - sticker 是一句手写便签，不超过 8 个字；
+  - points 恰好 3 条，每条不超过 14 个字，写具体看点而不是口号。
 - 每张内容卡 content：
-  - heading 不超过 14 个字，是这一屏的结论；
-  - bullets 3~4 条，每条不超过 24 个字；
-  - example 不超过 44 个字，必须给出“可以直接复制给 AI 的一句话”或一个具体做法；
-  - 至少有一张内容卡包含可直接复制的提示词模板。
+  - tag 只能从“正经讲 / 说人话 / 上手试 / 翻车提醒 / 划重点”里选一个；
+  - heading 不超过 14 个字，是这一屏的结论，用口语；
+  - bullets 3~4 条，每条不超过 24 个字，至少一条要具体到“怎么说/怎么做”；
+  - example 不超过 44 个字，必须是“可以直接复制给 AI 的一句话”或一个具体动作；
+  - note 不超过 15 个字，是卡片旁边的手写小批注，要有一点点人味，但不能油腻；
+  - 至少有一张内容卡包含可直接复制的提示词模板；
+  - 整期至少 2 张卡在“正经讲”和“说人话/翻车提醒”之间切换。
 - 结尾卡 ending：
   - heading 不超过 10 个字（例：今天就试一下）；
   - summary 不超过 28 个字；
   - cta 不超过 22 个字（引导关注/收藏）；
   - question 不超过 22 个字，用来引导评论。
-- caption：100~180 字，第一句要抓人，讲清今天能解决什么问题，结尾带一个互动问题；caption 里不要写 # 话题。
+- caption：80~160 字，第一句用具体生活场景或一句通用吐槽开头（用“比如/假如”或泛称，不要编造“昨天同事/我朋友”这种假真人真事，也不要“今天教你/很多人问我/建议收藏”），讲清今天解决什么问题，结尾带一个真问题；caption 里不要写 # 话题，不要 emoji。
 - hashtags：5~8 个，每个以 # 开头、中间不能有空格，贴合本期内容。
 - 全部内容要为品牌“{brand['name']}”服务，封面 eyebrow 固定为“{brand['name']}”。
 
@@ -71,12 +85,12 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
 {{
   "title": "发布标题",
   "cards": [
-    {{"type": "cover", "eyebrow": "{brand['name']}", "title": "第一行\\n第二行", "subtitle": "一句话说清收益", "points": ["看点一", "看点二", "看点三"]}},
-    {{"type": "content", "heading": "这一屏的结论", "bullets": ["要点一", "要点二", "要点三"], "example": "可以直接复制给 AI 的一句话"}},
-    {{"type": "content", "heading": "...", "bullets": ["...", "...", "..."], "example": "..."}},
+    {{"type": "cover", "eyebrow": "{brand['name']}", "title": "第一行\\n第二行", "subtitle": "一句像朋友提醒的副标题", "sticker": "照做就行", "points": ["看点一", "看点二", "看点三"]}},
+    {{"type": "content", "tag": "正经讲", "heading": "这一屏的口语结论", "bullets": ["要点一", "要点二", "要点三"], "example": "可以直接复制给 AI 的一句话", "note": "旁边的手写小批注"}},
+    {{"type": "content", "tag": "说人话", "heading": "...", "bullets": ["...", "...", "..."], "example": "...", "note": "..."}},
     {{"type": "ending", "heading": "今天就试一下", "summary": "一句话总结", "cta": "关注我，每天学一个能马上用的 AI 技巧", "question": "你最想让 AI 帮你做什么？"}}
   ],
-  "caption": "发布文案，结尾带互动问题",
+  "caption": "像真人发的朋友圈文案，结尾带互动问题",
   "hashtags": ["#AI工具", "#AI教程", "#效率提升", "#普通人学AI", "#干货分享"]
 }}"""
 
@@ -155,6 +169,95 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+STYLE_TAGS = ("正经讲", "说人话", "上手试", "翻车提醒", "划重点")
+TAG_ALIASES = (
+    ("正经", "正经讲"),
+    ("专业", "正经讲"),
+    ("人话", "说人话"),
+    ("亲民", "说人话"),
+    ("通俗", "说人话"),
+    ("上手", "上手试"),
+    ("照做", "上手试"),
+    ("翻车", "翻车提醒"),
+    ("避坑", "翻车提醒"),
+    ("划重点", "划重点"),
+    ("重点", "划重点"),
+)
+
+EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+AI_STYLE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "套话",
+        re.compile(
+            r"综上所述|总而言之|由此可见|值得注意的是|在这个.{0,12}时代|随着.{0,12}的发展|"
+            r"让我们一起|希望对你有所帮助|以上就是|相信.{0,8}一定"
+        ),
+    ),
+    (
+        "营销词",
+        re.compile(
+            r"干货满满|保姆级|天花板|封神|神器|一键搞定|零基础也能|宝子们|家人们|"
+            r"必看|震惊|建议收藏|今天教你|很多人问我|赋能|助力|抓手|闭环|底层逻辑"
+        ),
+    ),
+    ("机械对照", re.compile(r"不是.{0,10}而是|首先.{0,4}其次")),
+    (
+        "像编的真人真事",
+        re.compile(
+            r"(昨天|前天|上周|上个月|前几天).{0,12}(我|朋友|同事|邻居|亲戚|同学)|"
+            r"我(朋友|同事|邻居|亲戚|同学)(说|让我|告诉我|遇到)"
+        ),
+    ),
+]
+
+
+def _normalize_tag(raw: Any, default: str) -> str:
+    value = _clip(raw, 8, "")
+    for alias, tag in TAG_ALIASES:
+        if alias in value:
+            return tag
+    return value or default
+
+
+def _content_texts(content: dict[str, Any]) -> list[str]:
+    texts = [str(content.get("title", "")), str(content.get("caption", ""))]
+    for card in content.get("cards", []):
+        if not isinstance(card, dict):
+            continue
+        for key in ("eyebrow", "title", "subtitle", "sticker", "heading", "example", "note",
+                    "summary", "cta", "question"):
+            if card.get(key):
+                texts.append(str(card[key]))
+        for bullet in _as_list(card.get("bullets")):
+            texts.append(str(bullet))
+        for point in _as_list(card.get("points")):
+            texts.append(str(point))
+    return texts
+
+
+def style_issues(content: dict[str, Any]) -> list[str]:
+    """检查 AI 腔套话、emoji 以及专业/亲民切换；返回问题列表，空列表表示通过。"""
+    joined = "\n".join(_content_texts(content))
+    issues: list[str] = []
+    for label, pattern in AI_STYLE_PATTERNS:
+        match = pattern.search(joined)
+        if match:
+            issues.append(f"{label}「{match.group(0)}」")
+    if EMOJI_RE.search(joined):
+        issues.append("包含 emoji")
+    tags = {
+        str(card.get("tag", "")).strip()
+        for card in (content.get("cards") or [])
+        if isinstance(card, dict) and card.get("type") == "content"
+    }
+    if tags:
+        if "正经讲" not in tags:
+            issues.append("缺少「正经讲」的专业视角")
+        if "说人话" not in tags:
+            issues.append("缺少「说人话」的亲民视角")
+    return issues
+
+
 def normalize_content(
     raw: dict[str, Any],
     cfg: dict[str, Any],
@@ -192,21 +295,25 @@ def normalize_content(
         "eyebrow": _clip(cover_raw.get("eyebrow"), 16, brand["name"]),
         "title": "\n".join(lines),
         "subtitle": _clip(cover_raw.get("subtitle"), 28, topic["title"]),
+        "sticker": _clip(cover_raw.get("sticker"), 12, "照做就行"),
         "points": points,
     }
 
     cards: list[dict[str, Any]] = [cover]
-    for card in content_raw[:8]:
+    for idx, card in enumerate(content_raw[:8]):
         heading = _clip(card.get("heading"), 20, "这一屏的结论")
         bullets = [str(b).strip() for b in _as_list(card.get("bullets")) if str(b).strip()]
         if not bullets:
             continue
-        bullets = [_clip(b, 34) for b in bullets[:4]]
+        bullets = [_clip(b, 40) for b in bullets[:4]]
+        default_tag = STYLE_TAGS[idx % 4]
         cards.append({
             "type": "content",
+            "tag": _normalize_tag(card.get("tag"), default_tag),
             "heading": heading,
             "bullets": bullets,
             "example": _clip(card.get("example"), 60, ""),
+            "note": _clip(card.get("note"), 20, ""),
         })
     if len(cards) - 1 < 3:
         raise GenerationError("模型返回的有效内容卡太少")
@@ -275,6 +382,9 @@ def generate_with_deepseek(
             text = _call_deepseek(cfg, messages, api_key)
             raw = _extract_json(text)
             content = normalize_content(raw, cfg, topic, date_str)
+            issues = style_issues(content)
+            if issues:
+                raise GenerationError("文风检查未通过，请换种说法重写：" + "；".join(issues))
             content["generator"] = "deepseek"
             return content
         except GenerationError as exc:
@@ -294,192 +404,9 @@ def generate_with_deepseek(
     raise GenerationError(str(last_error or "未知生成错误"))
 
 
-# ---------------------------------------------------------------------------
-# 备用模板：DeepSeek 不可用时的兜底内容（离线可渲染、可直接发布）
-# ---------------------------------------------------------------------------
-
-_FALLBACK_PROMPT_FORMULA: dict[str, Any] = {
-    "topic_key": "fallback_prompt_formula",
-    "category": "AI 入门",
-    "topic_title": "跟 AI 说话，记住这 4 句话",
-    "title": "跟 AI 说话，记住这 4 句话",
-    "cards": [
-        {
-            "type": "cover",
-            "eyebrow": "AI 每日一课",
-            "title": "跟 AI 说话\n记住这 4 句话",
-            "subtitle": "把模糊请求，改成 AI 听得懂的指令",
-            "points": ["万能提问公式", "模糊与具体对比", "直接复制就能用"],
-        },
-        {
-            "type": "content",
-            "heading": "为什么 AI 总是答非所问",
-            "bullets": [
-                "你说：帮我写个总结",
-                "AI 不知道给谁看、写多长",
-                "它只能猜，结果就像套话",
-                "问题不在 AI，在没说清要求",
-            ],
-            "example": "记住：AI 不会读心，它只会按你给的信息做事。",
-        },
-        {
-            "type": "content",
-            "heading": "第 1 句：你是谁",
-            "bullets": [
-                "先告诉 AI 它要扮演谁",
-                "例子：资深行政、英语老师",
-                "角色越具体，回答越对路",
-            ],
-            "example": "你是一位有 10 年经验的行政主管。",
-        },
-        {
-            "type": "content",
-            "heading": "第 2 句：帮我做什么",
-            "bullets": [
-                "一句话说清任务",
-                "写什么、改什么、分析什么",
-                "别一次塞三件不相关的事",
-            ],
-            "example": "请把我下面这段流水账，整理成周报。",
-        },
-        {
-            "type": "content",
-            "heading": "第 3 句：给谁看",
-            "bullets": [
-                "说清读者是谁、什么场合",
-                "给领导看要结果，给同事看要步骤",
-                "补充时间、篇幅、场景",
-            ],
-            "example": "读者是部门领导，篇幅 300 字以内。",
-        },
-        {
-            "type": "content",
-            "heading": "第 4 句：有什么要求",
-            "bullets": [
-                "格式：分点、表格还是清单",
-                "语气：正式、口语还是客气",
-                "禁区：不要编数据",
-            ],
-            "example": "分 3 点写，语气正式，不要编造数字。",
-        },
-        {
-            "type": "content",
-            "heading": "对比一下就知道",
-            "bullets": [
-                "错误示范：帮我写个请假条",
-                "正确示范：你是行政，帮我写请假条",
-                "补一句：感冒请 1 天假，语气客气",
-                "结果立刻具体、能用",
-            ],
-            "example": "你是行政专员，写一份 100 字以内的请假条：我感冒请 1 天假，语气客气。",
-        },
-        {
-            "type": "ending",
-            "heading": "今天就试一下",
-            "summary": "下次问 AI 前先补上这 4 句，结果立刻不一样",
-            "cta": "关注我，每天学会一个能马上用的 AI 技巧",
-            "question": "你平时最常让 AI 帮你做什么？",
-        },
-    ],
-    "caption": "很多人说 AI 不好用，其实是话没问对。今天教你一个万能提问公式：你是谁、做什么、给谁看、有什么要求。记住这 4 句，写周报、请假条、朋友圈文案都能直接复制。你平时最常让 AI 帮什么忙？",
-    "hashtags": ["#AI工具", "#AI教程", "#职场效率", "#普通人学AI", "#干货分享", "#提示词"],
-}
-
-_FALLBACK_WEEKLY_REPORT: dict[str, Any] = {
-    "topic_key": "fallback_weekly_report",
-    "category": "职场效率",
-    "topic_title": "用 AI 3 分钟写完周报",
-    "title": "周报别硬憋，AI 3 分钟搞定",
-    "cards": [
-        {
-            "type": "cover",
-            "eyebrow": "AI 每日一课",
-            "title": "用 AI 写周报\n3 分钟交差",
-            "subtitle": "把 5 条流水账，变成领导爱看的周报",
-            "points": ["一句话提示词", "进展成果计划结构", "真实数据自己补"],
-        },
-        {
-            "type": "content",
-            "heading": "第一步：先列流水账",
-            "bullets": [
-                "今天干了啥，乱七八糟写下来",
-                "不用先组织语言",
-                "有数字就顺手记上",
-                "5 条就够开始",
-            ],
-            "example": "例：改完推文、对接了 3 个客户、整理了报销单。",
-        },
-        {
-            "type": "content",
-            "heading": "第二步：套上提示词",
-            "bullets": [
-                "告诉 AI 你的岗位",
-                "让它按四段结构整理",
-                "要求每条不超过两行",
-                "语气简洁、别写空话",
-            ],
-            "example": "你是我的主管，把下面流水账整理成周报：进展、成果、问题、下周计划，简洁一点。",
-        },
-        {
-            "type": "content",
-            "heading": "周报就用这四段",
-            "bullets": [
-                "本周进展：做了什么事",
-                "关键成果：带来了什么结果",
-                "问题风险：卡在哪里、要谁配合",
-                "下周计划：优先做哪几件",
-            ],
-            "example": "领导最想先看“成果”和“问题”，把这两段放前面。",
-        },
-        {
-            "type": "content",
-            "heading": "成果尽量带上数字",
-            "bullets": [
-                "完成 3 篇推文，阅读量 5000",
-                "回复客户咨询 80 条",
-                "整理报销单 12 张",
-                "没数字就写频率和范围",
-            ],
-            "example": "没统计数字也没关系：写“本周共处理 4 类报销问题”。",
-        },
-        {
-            "type": "content",
-            "heading": "让 AI 帮你改短",
-            "bullets": [
-                "领导没耐心看长文",
-                "删掉尽量、协助、参与",
-                "每条控制在一两行",
-                "重点放前面",
-            ],
-            "example": "再让 AI 改一遍：每条不超过 20 字，去掉客套话。",
-        },
-        {
-            "type": "content",
-            "heading": "最后一定自己核对",
-            "bullets": [
-                "事实、数字、人名不能错",
-                "AI 可能会顺手编数据",
-                "发之前通读一遍",
-                "不确定的地方标出来",
-            ],
-            "example": "核对提示词：标出你没有把握的数字和事实。",
-        },
-        {
-            "type": "ending",
-            "heading": "今天就试一下",
-            "summary": "把今天的流水账丢给 AI，用四段结构整理一次",
-            "cta": "关注我，每天学会一个能马上用的 AI 技巧",
-            "question": "你写周报最头疼哪一部分？",
-        },
-    ],
-    "caption": "周报不用从头憋。先写 5 条流水账，再让 AI 帮你套进“进展、成果、问题、下周计划”四段结构，3 分钟就能出一版。记住：数字和事实一定自己核对。你写周报最头疼哪部分？",
-    "hashtags": ["#AI工具", "#AI教程", "#职场效率", "#周报", "#普通人学AI", "#干货分享"],
-}
-
-
 def build_fallback_content(cfg: dict[str, Any], date_str: str) -> dict[str, Any]:
     day = datetime.strptime(date_str, "%Y-%m-%d").timetuple().tm_yday
-    template = _FALLBACK_PROMPT_FORMULA if day % 2 == 0 else _FALLBACK_WEEKLY_REPORT
+    template = FALLBACK_PROMPT_FORMULA if day % 2 == 0 else FALLBACK_WEEKLY_REPORT
     content = json.loads(json.dumps(template, ensure_ascii=False))
     # 用配置里的品牌名覆盖模板中的固定值
     brand_name = cfg["brand"]["name"]

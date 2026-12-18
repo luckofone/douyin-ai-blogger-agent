@@ -1,6 +1,6 @@
 # douyin-ai-blogger-agent
 
-一个可交给 AI Agent 直接运行的**抖音 AI 博主自动运营工具**：每天 18:30 自动打开抖音创作者中心，把一条“普通人用得上的 AI 技巧”生成 8 张图文卡片并填入发布页，到 19:00 自动点击发布；发布失败、登录失效或弹出验证时，会通知你人工处理。
+一个可交给 AI Agent 直接运行的**抖音 AI 博主自动运营工具**：每天 18:30 自动打开抖音创作者中心，把一条“普通人用得上的 AI 技巧”生成 8 张手绘笔记本风格的图文卡片并填入发布页，到 19:00 自动点击发布；发布失败、登录失效或弹出验证时，会通知你人工处理。
 
 > 仓库地址：<https://github.com/luckofone/douyin-ai-blogger-agent>  
 > 许可证：MIT（见 [LICENSE](LICENSE)）· 隐私说明：[PRIVACY.md](PRIVACY.md) · Agent Skill：[SKILL.md](SKILL.md)
@@ -10,8 +10,8 @@
 ## 功能一览
 
 - **自动选题**：36 个面向普通人的 AI 实用选题轮换，优先没用过的，避免重复；
-- **AI 写文案**：调用 DeepSeek API 生成口语化、有步骤、能照做的图文文案；没有 API Key 或调用失败时自动改用内置备用模板；
-- **自动做图**：Pillow 渲染 8 张 1080×1440（3:4）卡片：封面 + 6 张要点卡 + 结尾互动卡，含自动字号适配、排版和预览页；
+- **AI 写文案（有人味、可信）**：调用 DeepSeek API 生成图文文案，每期必须同时满足五条：真实可信、普通人听得懂、不要 AI 腔、专业与亲民灵活切换、手绘笔记感；生成后自动做文风检查（套话/营销词/emoji/编造的“昨天同事”等假真人真事），不合格会提示重写；没有 API Key 或调用失败时自动改用两套内置备用模板（周报/提示词公式轮换）；
+- **手绘风做图**：Pillow 渲染 8 张 1080×1440（3:4）卡片：封面 + 6 张要点卡 + 结尾互动卡，采用手绘笔记本视觉——点阵纸底、抖动描边、纸胶带、荧光笔高亮、楷体/行楷手写批注、语气贴纸和“照着做”便签；每张内容卡带 `tag`（正经讲/说人话/上手试/翻车提醒/划重点）、`note` 手写旁批和 `example` 示例，封面带手写便签 `sticker`；含自动字号适配和预览页；
 - **18:30 填表、19:00 自动发布**：浏览器自动化（Playwright + 本机 Chrome/Edge）打开抖音创作者中心，自动选图、填标题/正文/话题、检查上传完成，等到 19:00 自动点击“发布”并检测结果；
 - **人工兜底**：自动点击失败、未登录、超时或页面出现安全验证时，系统通知 + 复制文案 + 打开图片文件夹，不会尝试绕过验证码；
 - **每天定时**：Windows 任务计划程序每天 18:30 触发；当天已发布则自动跳过，避免重复；
@@ -49,8 +49,9 @@ douyin-ai-blogger-agent/
 │  ├─ topics.py              # 36 个选题库
 │  ├─ state.py               # data/history.json 历史记录与选题去重
 │  ├─ timing.py              # 日期与 19:00 发布时间解析
-│  ├─ generator.py           # DeepSeek 文案生成 + 结构校验 + 备用模板
-│  ├─ renderer.py            # 图文卡片渲染 + preview.html
+│  ├─ generator.py           # DeepSeek 文案生成 + 结构校验 + 文风检查 + 备用模板
+│  ├─ fallback_templates.py  # 两套离线备用文案（真实口语、带 tag/note/sticker）
+│  ├─ renderer.py            # 手绘笔记本风图文卡片渲染 + preview.html
 │  ├─ notifier.py            # Windows 气泡通知
 │  └─ publisher.py           # 抖音创作者中心 scheduled/semi/auto 发布（Playwright）
 ├─ tools/
@@ -59,7 +60,7 @@ douyin-ai-blogger-agent/
 │  ├─ run_scheduled.ps1      # 计划任务调用的包装脚本
 │  ├─ install_schedule.ps1   # 注册每天 18:30 的 Windows 计划任务
 │  └─ uninstall_schedule.ps1 # 删除计划任务
-├─ tests/                    # 离线单元测试（发布时间解析、话题截断、等待/自动点击逻辑）
+├─ tests/                    # 离线单元测试（时间解析、话题截断、等待/自动点击、文风与手绘字段）
 ├─ outputs/                  # 本机生成物：outputs/<日期>/01_cover.png ... + preview.html（不入库）
 ├─ profile/douyin/           # 本机浏览器登录态（不入库，勿提交）
 ├─ data/                     # history.json、临时文件（不入库）
@@ -159,8 +160,8 @@ powershell -ExecutionPolicy Bypass -File tools\install_schedule.ps1
 `agent.py run` 对当天日期：
 
 1. 检查 `data/history.json`：当天已 `published` 则直接跳过（除非加 `--force`）；
-2. 选一个主题，调用 DeepSeek 生成 JSON 文案（失败或无 Key 时自动切换备用模板并记录原因）；
-3. 渲染 8 张卡片到 `outputs/<日期>/`，保存当天记录；
+2. 选一个主题，调用 DeepSeek 生成 JSON 文案（失败或无 Key 时自动切换备用模板并记录原因），并检查是否含 AI 腔、emoji 或编造的真人真事，不合格自动重试；
+3. 渲染 8 张手绘风卡片到 `outputs/<日期>/`，保存当天记录；
 4. 按 `douyin.publish_mode` 发布：
    - `scheduled`（默认）：填好 → 等到 19:00 → 自动点发布 → 等待结果；
    - `semi`：填好 → 通知你 → 等你点发布 → 等待结果；
@@ -232,6 +233,34 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 
 ---
 
+## 内容与视觉规范
+
+### 文案五条底线
+
+1. **真实可信**：只写确定、普通人能照着做的操作和常识；不编工具功能、价格、版本号、政策条款、统计数字或“真实案例”；可能变化的写“以你手机/官网当前显示为准”；法律、医疗、金融、儿童、隐私相关用大白话说明边界；不编造“昨天同事/我朋友”这类假真人真事。
+2. **普通人听得懂**：短句、口语、具体动作，术语后面接一句人话解释。
+3. **不要 AI 腔**：禁用“综上所述、干货满满、保姆级、神器、一键搞定、宝子们、建议收藏、不是…而是…”等套话，不堆排比，不用 emoji。
+4. **专业和亲民灵活切换**：每期至少两次明显切换，有的卡“正经讲”把原因/步骤/边界说准，有的卡“说人话”用生活类比或自嘲拉近距离。
+5. **手绘笔记感**：像随手记在笔记本上的重点，不是广告文案；每张卡有手写旁批 `note`，整期有至少一张可直接复制的提示词模板。
+
+### 卡片字段
+
+| 卡片 | 字段 | 说明 |
+| --- | --- | --- |
+| 封面 cover | `title` / `subtitle` / `sticker` / `points` | 标题 1–2 行；`sticker` 是 8 字内手写便签（如“照做就行”）；`points` 固定 3 条看点 |
+| 内容 content | `tag` / `heading` / `bullets` / `example` / `note` | `tag` 只能是“正经讲 / 说人话 / 上手试 / 翻车提醒 / 划重点”；`note` 是 15 字内手写批注；`example` 是“照着做”里的可复制句子或具体动作 |
+| 结尾 ending | `heading` / `summary` / `cta` / `question` | 一句话总结 + 关注引导 + 评论区问题 |
+
+DeepSeek 偶发不合规时，`app/generator.py` 会截断超长字段、给缺失的 `tag`/`note`/`sticker` 补默认值；`style_issues()` 检查出的文风问题会让生成自动重试；备用模板（`app/fallback_templates.py`）也按同一套规范维护。
+
+### 视觉风格
+
+- 暖色点阵纸背景 + 轻微纸张纹理、手绘抖动描边、半透明纸胶带、荧光笔高亮、贴纸标签、行楷/楷体手写点缀；
+- 主要字体使用 Windows 自带的微软雅黑/Noto Sans SC（正文）与楷体/行楷（`STKAITI.TTF`、`STXINGKA.TTF`，用于手写标签和旁批）；缺失时会自动回退到其他中文字体，不会报错，只是手写感会弱一些；
+- 配色集中在暖橙、奶油黄、墨黑和纸白，避免花哨的渐变或科技感蓝紫。
+
+---
+
 ## 作为 AI Agent Skill 使用
 
 仓库根目录的 [SKILL.md](SKILL.md) 遵循通用 Agent Skill 约定（YAML frontmatter + 操作说明）。把本仓库复制到你的 Agent 技能目录（例如 `~/.dsh/skills/douyin-ai-blogger-agent/`）后，Agent 即可根据“发抖音图文 / 今天的 AI 每日一课 / 设置 18:30 自动发布”等指令，按 SKILL.md 的步骤调用 `agent.py`。
@@ -263,7 +292,13 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 5. 若状态显示 `SOURCE=task_xml`，说明当前终端无法调用计划任务 API，已改读任务 XML；需要修改/重装任务时请用普通 PowerShell 运行 `tools\install_schedule.ps1` 或 `tools\uninstall_schedule.ps1`。
 
 **Q：DeepSeek 没配置 Key 会怎样？**
-自动改用内置备用模板（一篇“用 AI 写周报”的完整卡片），文案能用但每天重复；日志会记录原因。配置 Key 后自动使用 DeepSeek 生成。
+自动改用内置备用模板（“用 AI 写周报”和“跟 AI 说话记住 4 句话”两套按日期奇偶轮换的完整卡片），文案同样按真实口语和手绘字段维护，但角度会循环；日志会记录原因。配置 Key 后自动使用 DeepSeek 生成。
+
+**Q：怎样保证内容真实、不像 AI 写的、还有手绘感？**
+三层保证：① 系统提示词与用户提示词都写明五条底线（真实/易懂/去 AI 腔/正经与说人话切换/手绘笔记感），禁止编造具体价格数字和“昨天同事/我朋友”这类假真人真事；② 生成后用 `style_issues()` 检查套话、营销词、机械对照、emoji 和假真人故事，不通过会自动重写（最多 `max_retries` 次）；③ 渲染器本身是手绘笔记本风：纸胶带、荧光笔、手写 tag/note/贴纸。运营者仍建议偶发内容发前人工扫一眼。
+
+**Q：手写风字体一定要装吗？**
+不需要额外下载。Windows 10/11 中文系统通常自带楷体和行楷；如果缺失，渲染器会自动回退到微软雅黑/黑体，图片仍能正常生成，只是手写标签会变成常规字体。
 
 **Q：图片格式与数量限制？**
 抖音图文需要 2–35 张图片，不支持 WebP/GIF；本工具每天输出 8 张 PNG。
@@ -283,7 +318,7 @@ DeepSeek API 每天一篇的调用量很小、费用很低。本工具通过浏�
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-当前覆盖：发布时间解析、话题上限 5 个与描述 1000 字截断、定时等待的浏览器关闭/验证提示处理、到点自动点击的去重与失败重试通知。
+当前覆盖：发布时间解析、话题上限 5 个与描述 1000 字截断、定时等待的浏览器关闭/验证提示处理、到点自动点击的去重与失败重试通知；`tests/test_style.py` 还覆盖文风检查（套话/营销词/emoji/假真人故事/正经讲与说人话切换）、`tag`/`note`/`sticker` 默认值、内容卡数量校验和两套备用模板的风格合规。
 
 平台改版时，通常只需更新 `app/publisher.py` 顶部的选择器（`TITLE_SELECTOR`、`EDITOR_SELECTOR`、`LOGIN_MARKERS`、`VERIFY_MARKERS` 等），并先跑 `agent.py rehearse` 验证。
 
