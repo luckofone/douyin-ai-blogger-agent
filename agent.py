@@ -11,6 +11,8 @@ import os
 import platform
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -151,6 +153,12 @@ def _run_line(run: dict) -> str:
 
 
 def _task_status(task_name: str) -> str | None:
+    """Query the Windows scheduled task.
+
+    Some restricted terminals (for example low-integrity sandboxes) cannot reach
+    the Task Scheduler API through a child process. In that case fall back to
+    reading the task definition XML from C:\\Windows\\System32\\Tasks.
+    """
     safe = task_name.replace("'", "''")
     ps = (
         f"$t = Get-ScheduledTask -TaskName '{safe}' -ErrorAction SilentlyContinue; "
@@ -165,12 +173,71 @@ def _task_status(task_name: str) -> str | None:
             [_powershell(), "-NoProfile", "-NonInteractive", "-Command", ps],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
             cwd=str(ROOT),
         )
     except Exception as exc:
         return f"无法查询计划任务：{exc}"
-    return (proc.stdout or proc.stderr or "").strip()
+    out = (proc.stdout or "").strip()
+    if "STATE=" in out and "STATE=NOT_INSTALLED" not in out:
+        return out
+    fallback = _task_status_from_xml(task_name)
+    if fallback:
+        return fallback
+    return out or (proc.stderr or "").strip() or "未获取到状态"
+
+
+_TASK_NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+
+
+def _task_status_from_xml(task_name: str) -> str | None:
+    root_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "Tasks"
+    path = root_dir.joinpath(*[p for p in task_name.lstrip("\\").split("\\") if p])
+    if not path.exists():
+        return None
+    try:
+        data = path.read_text(encoding="utf-16", errors="replace")
+        root = ET.fromstring(data)
+    except Exception:
+        return None
+
+    enabled_el = root.find("t:Settings/t:Enabled", _TASK_NS)
+    task_enabled = enabled_el is None or (enabled_el.text or "").strip().lower() == "true"
+    trig_el = root.find("t:Triggers/t:CalendarTrigger", _TASK_NS)
+    trig_enabled = trig_el is not None and (
+        (trig_el.findtext("t:Enabled", default="true", namespaces=_TASK_NS) or "").strip().lower() == "true"
+    )
+    state = "READY" if (task_enabled and trig_enabled) else "DISABLED"
+    lines = [f"STATE={state}"]
+
+    next_text = "unknown"
+    start = trig_el.findtext("t:StartBoundary", default="", namespaces=_TASK_NS) if trig_el is not None else ""
+    if start:
+        try:
+            start_dt = datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone()
+            now = datetime.now(start_dt.tzinfo)
+            candidate = start_dt.replace(year=now.year, month=now.month, day=now.day)
+            if candidate <= now or candidate < start_dt:
+                candidate += timedelta(days=1)
+            if candidate < start_dt:
+                candidate = start_dt
+            next_text = candidate.strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            pass
+    lines.append(f"NEXT={next_text}")
+    lines.append("LAST=unknown")
+    lines.append("RESULT=unknown")
+    desc = root.findtext("t:RegistrationInfo/t:Description", default="", namespaces=_TASK_NS)
+    if desc:
+        lines.append("DESCRIPTION=" + " ".join(desc.split()))
+    command = root.findtext("t:Actions/t:Exec/t:Command", default="", namespaces=_TASK_NS)
+    arguments = root.findtext("t:Actions/t:Exec/t:Arguments", default="", namespaces=_TASK_NS)
+    if command:
+        lines.append("ACTION=" + " ".join(f"{command} {arguments}".split()))
+    lines.append("SOURCE=task_xml（当前环境无法通过任务计划 API 查询，已读取任务定义文件）")
+    return "\n".join(lines)
 
 
 def cmd_doctor(args: list[str]) -> int:
@@ -234,7 +301,10 @@ def cmd_doctor(args: list[str]) -> int:
     print(f"[信息] 发布模式: {cfg['douyin'].get('publish_mode', 'semi')}；计划: 每天 {cfg.get('schedule', {}).get('time', '18:30')} 启动 -> {cfg.get('schedule', {}).get('publish_time', '19:00')} 自动发布")
     task_name = str(cfg.get("schedule", {}).get("task_name", "DouyinAIBloggerDaily"))
     task_info = _task_status(task_name)
-    print(f"[信息] 计划任务 {task_name}:\n  " + (task_info or "未获取到状态").replace("\n", "\n  "))
+    task_missing = (not task_info) or ("NOT_INSTALLED" in task_info) or ("DISABLED" in task_info)
+    if task_missing:
+        problems += 1
+    print(f"[{'警告' if task_missing else 'OK'}]   计划任务 {task_name}:\n  " + (task_info or "未获取到状态").replace("\n", "\n  "))
     print(f"\n诊断完成：{'全部关键项就绪' if problems == 0 else f'有 {problems} 项需要处理'}")
     return 0 if problems == 0 else 1
 
@@ -271,6 +341,15 @@ def cmd_schedule(args: list[str]) -> int:
                 print(f"未知参数：{rest[i]}")
                 return 2
     proc = subprocess.run(cmd, cwd=str(ROOT))
+    if proc.returncode != 0:
+        script_name = script.name
+        print(
+            "\n提示：如果当前终端是受限/低完整性环境（例如某些沙箱或代理工具），"
+            "Windows 计划任务接口会被拒绝（常见报错：拒绝访问 / The system cannot find the path specified）。\n"
+            "请直接打开普通的 PowerShell 窗口，进入项目目录后运行：\n"
+            f"  powershell -ExecutionPolicy Bypass -File tools\\{script_name}\n"
+            "然后重新执行 python agent.py schedule status 查看状态。"
+        )
     return proc.returncode
 
 

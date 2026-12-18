@@ -142,6 +142,8 @@ DEEPSEEK_API_KEY=sk-你的key
 powershell -ExecutionPolicy Bypass -File tools\install_schedule.ps1
 ```
 
+> 如果 `agent.py schedule install/uninstall` 在受限终端（如低完整性沙箱、某些代理/远程执行工具）里报“拒绝访问”或“系统找不到指定的路径”，说明该终端启动的 Python 子进程拿不到 Windows 计划任务接口。请直接打开普通 PowerShell 窗口，进入项目目录运行上面的等价 PowerShell 命令。`agent.py schedule status` / `agent.py doctor` 遇到这种情况会自动回退读取 `C:\Windows\System32\Tasks\<任务名>` 的任务定义 XML 来报告状态。
+
 说明：
 
 - 注册名为 `DouyinAIBloggerDaily` 的 Windows 计划任务，每天 18:30（`schedule.time`）触发，以当前 Windows 用户**交互式登录**方式运行，工作目录为项目根目录；
@@ -258,6 +260,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 2. 确认到点时 Windows 已登录当前用户且电脑没休眠（任务计划是交互式运行）；
 3. 查看 `logs\task_scheduler.log` 和 `logs\<日期>.log`；
 4. 可运行 `Start-ScheduledTask -TaskName DouyinAIBloggerDaily` 立即测试。
+5. 若状态显示 `SOURCE=task_xml`，说明当前终端无法调用计划任务 API，已改读任务 XML；需要修改/重装任务时请用普通 PowerShell 运行 `tools\install_schedule.ps1` 或 `tools\uninstall_schedule.ps1`。
 
 **Q：DeepSeek 没配置 Key 会怎样？**
 自动改用内置备用模板（一篇“用 AI 写周报”的完整卡片），文案能用但每天重复；日志会记录原因。配置 Key 后自动使用 DeepSeek 生成。
