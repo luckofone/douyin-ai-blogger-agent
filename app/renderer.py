@@ -11,6 +11,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.mascot import draw_bubble, draw_mascot, expression_for_tag
+
 log = logging.getLogger("douyin_ai_blogger.renderer")
 
 # 设计稿固定按 1080×1440 排版，输出时按配置尺寸缩放
@@ -557,6 +559,26 @@ def render_cover(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, A
 
     # 底部“本期看点”便签卡
     py0, py1 = 1012, 1272
+    # 固定人物「小课」：站在看点卡右侧，指着本期看点；版面太满时只露头
+    track = content.get("track", "ai")
+    bubble_text = {
+        "ai": "小课：今天学一招",
+        "industry": "小课：这事跟咱有关",
+        "life": "小课：生活小提醒",
+    }.get(track, "小课：今天学一招")
+    gap = py0 - sub_bottom
+    if gap >= 150:
+        mh = min(252, gap - 12)
+        k = mh / 270
+        mw = 220 * k
+        mx = 790 - mw
+        mtop = py0 - 10 - mh
+        draw_bubble(c, mx - 10, mtop + 34, bubble_text, size=28, seed=121)
+        draw_mascot(c, mx, mtop, scale=k, pose="point", expression="smile" if track != "ai" else "idea",
+                    seed=101)
+    else:
+        k = 0.62
+        draw_mascot(c, 360, py0 - 108, scale=k, pose="peek", expression="smile", seed=101)
     c.tape(540, py0 + 2, 150, 34, angle=-2.5, color="#F4C96E", alpha=205)
     c.sketch_rr((72, py0, 1008, py1), radius=28, fill=CARD, outline=LINE, width=2.6,
                 angle=-0.6, seed=7, shadow=(6, 8))
@@ -613,7 +635,7 @@ def render_content(cfg: dict[str, Any], content: dict[str, Any], card: dict[str,
     h_size = 64
     h_lines: list[str] = []
     while h_size >= 46:
-        h_lines = c.wrap(heading, "bold", h_size, 820)
+        h_lines = c.wrap(heading, "bold", h_size, 760)
         if len(h_lines) <= 2:
             break
         h_size -= 6
@@ -644,6 +666,10 @@ def render_content(cfg: dict[str, Any], content: dict[str, Any], card: dict[str,
     if note:
         c.sparkle(88 + tag_w + 22, meta_y + 22, 8, ACCENT, angle=12)
         c.text((88 + tag_w + 36, meta_y + tag_h / 2), note, "kai", 30, MUTED, "lm")
+    # 小课的头肩像放在标题右侧，用表情呼应本页语气
+    m_scale = 0.62
+    draw_mascot(c, 1008 - 220 * m_scale, 224, scale=m_scale, pose="bust",
+                expression=expression_for_tag(tag, seq), bust=True, seed=seq * 31)
     bullets_top = meta_y + tag_h + 26
     bottom_limit = 1276
 
@@ -751,10 +777,10 @@ def render_ending(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, 
 
     heading = clean_text(card.get("heading", "今天就试一下"))
     h_size = 96
-    h_lines = c.wrap(heading, "bold", h_size, 880)
+    h_lines = c.wrap(heading, "bold", h_size, 780)
     if len(h_lines) > 2:
         h_size = 78
-        h_lines = c.wrap(heading, "bold", h_size, 880)
+        h_lines = c.wrap(heading, "bold", h_size, 780)
     h_lines = h_lines[:2]
     h_lh = round(h_size * 1.30)
     y = 250
@@ -804,6 +830,20 @@ def render_ending(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, 
     cta_lines = c.wrap(cta, "bold", cta_size, 850)[:2]
     btn_h = 104 if len(cta_lines) == 1 else 140
     btn_y = max(y, 1120 - btn_h)
+    # 小课在问题卡和行动按钮之间的空白处挥手；空间不够时缩小到右上角陪看
+    gap = btn_y - y
+    if gap >= 150:
+        mh = min(228, gap - 14)
+        k = mh / 270
+        mx = 870 - 110 * k
+        mtop = btn_y - 12 - mh
+        if gap >= 190:
+            draw_bubble(c, mx - 8, mtop + 28, "小课：评论区见", size=28, seed=503)
+        draw_mascot(c, mx, mtop, scale=k, pose="wave", expression="smile", seed=503)
+    else:
+        k = 0.58
+        draw_mascot(c, 1008 - 220 * k, 218, scale=k, pose="bust", expression="wink",
+                    bust=True, seed=503)
     c.tape(540, btn_y - 2, 124, 24, angle=3, color="#F3C56A", alpha=200)
     c.sketch_rr((72, btn_y, 1008, btn_y + btn_h), radius=min(34, btn_h / 2), fill=INK, outline=INK,
                 width=2.2, angle=-0.7, seed=45, shadow=(5, 7), shadow_color="#E0D3BC")

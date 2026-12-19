@@ -92,11 +92,12 @@ description: 抖音博主自动运营 Agent（每日一课）。每天 18:30 自
 - 结尾：`heading` / `summary` / `cta` / `question`；
 - `app/generator.py` 的 `style_issues()` 会检查套话、营销词、机械对照、emoji、编造的真人故事，以及是否同时出现「正经讲」与「说人话」两种视角；不合格会提示 DeepSeek 重写，最多 `max_retries` 次；缺失或超长的 `tag`/`note`/`sticker` 会被补默认值或截断；
 - 备用模板在 `app/fallback_templates.py`（周报 / 提示词公式两套按日期奇偶轮换），新增或改写模板时也要通过 `style_issues()`；
-- 相关测试：`tests/test_style.py`、`tests/test_topics.py`。
+- 相关测试：`tests/test_style.py`、`tests/test_topics.py`、`tests/test_mascot.py`。
 
 ### 手绘视觉
 
 - 点阵纸背景、轻微纸张纹理、手绘抖动描边、半透明纸胶带、荧光笔高亮、贴纸标签、楷体/行楷手写批注；
+- 固定手绘卡通人物「小课」（橙色卫衣、深棕短发、星星发卡、胸前“课”字工牌）出镜：封面全身指向看点卡并带手绘气泡（文案按 AI/行业/生活三条线切换）；内容卡右上角头肩像并按 tag 换表情（正经讲=认真眼镜、说人话=微笑、上手试=眨眼、翻车提醒=汗滴、划重点=星星）；结尾卡空间够则挥手说“小课：评论区见”，不够则右上角眨眼露头兜底。由 `app/mascot.py` 程序化绘制，无外置图片/生图依赖；
 - 正文用微软雅黑/Noto Sans SC，手写点缀用 `STKAITI.TTF`/`STXINGKA.TTF`，缺失时自动回退到中文字体，不影响出图；
 - 配色以暖橙、奶油黄、墨黑、纸白为主，不要改成科技感蓝紫或花哨渐变。
 
