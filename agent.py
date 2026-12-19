@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI 每日一课 · 抖音 AI 博主 Agent（统一入口）。
+"""每日一课 · 抖音博主 Agent（统一入口）。
 
 把「选题 -> DeepSeek 写文案 -> 渲染 8 张图文卡片 -> 18:30 打开发布页 -> 19:00 自动发布」
 和登录、状态、环境诊断、Windows 计划任务管理整合到同一个 agent 命令里。
@@ -33,7 +33,7 @@ def _fix_console() -> None:
 
 def print_help() -> None:
     print(
-        f"""{AGENT_NAME} v{VERSION} —— 抖音 AI 博主自动运营 Agent
+        f"""{AGENT_NAME} v{VERSION} —— 抖音博主自动运营 Agent
 
 用法:
   python agent.py run [选项]              每日完整流程（默认 scheduled：18:30 打开填表，19:00 自动发布）

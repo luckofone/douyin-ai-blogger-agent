@@ -60,8 +60,20 @@ def upsert_run(history: dict[str, Any], date: str, **fields: Any) -> dict[str, A
     return run
 
 
+TRACK_ORDER = ("ai", "industry", "life")
+
+
+def topic_track(topic: dict[str, str]) -> str:
+    """ai = AI 实用技巧；industry = AI 影响行业；life = 生活小技巧。"""
+    track = topic.get("track") or "ai"
+    return track if track in TRACK_ORDER else "ai"
+
+
 def pick_topic(history: dict[str, Any]) -> dict[str, str]:
-    """优先从未用过的选题里按顺序取；全部用过就取最久以前用过的。"""
+    """三条线均衡轮换：每次从“已用次数最少”的线里取第一个没用过的选题。
+
+    同一条线内按 TOPICS 顺序取；三条线全部用完后，取最久以前用过的选题。
+    """
     used_at: dict[str, str] = {}
     for run in history["runs"]:
         tid = run.get("topic_id")
@@ -69,8 +81,20 @@ def pick_topic(history: dict[str, Any]) -> dict[str, str]:
             used_at[tid] = run.get("created_at", "")
     unused = [t for t in TOPICS if t["id"] not in used_at]
     if unused:
+        by_id = {t["id"]: t for t in TOPICS}
+        track_used = {track: 0 for track in TRACK_ORDER}
+        for tid in used_at:
+            topic = by_id.get(tid)
+            if topic is not None:
+                track_used[topic_track(topic)] += 1
+        available = [tr for tr in TRACK_ORDER if any(topic_track(t) == tr for t in unused)]
+        if available:
+            track = min(available, key=lambda tr: (track_used[tr], TRACK_ORDER.index(tr)))
+            for topic in unused:
+                if topic_track(topic) == track:
+                    return topic
         return unused[0]
-    return min(TOPICS, key=lambda t: used_at.get(t["id"], ""))
+    return min(TOPICS, key=lambda t: (used_at.get(t["id"], ""), t["id"]))
 
 
 def recent_titles(history: dict[str, Any], limit: int = 12) -> list[str]:

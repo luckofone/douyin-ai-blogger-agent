@@ -687,7 +687,7 @@ def publish_to_douyin(
         if scheduled_target.tzinfo is not None:
             scheduled_target = scheduled_target.astimezone().replace(tzinfo=None)
 
-    raw_title = _sanitize_text(content.get("title", "")) or _sanitize_text(content.get("topic_title", "AI 每日一课"))
+    raw_title = _sanitize_text(content.get("title", "")) or _sanitize_text(content.get("topic_title", "每日一课"))
     title = raw_title[:MAX_TITLE]
     description, tags = build_description(content)
     out_dir = project_path("outputs") / date_str

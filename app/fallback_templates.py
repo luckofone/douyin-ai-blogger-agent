@@ -13,7 +13,7 @@ FALLBACK_PROMPT_FORMULA: dict[str, Any] = {
     "cards": [
         {
             "type": "cover",
-            "eyebrow": "AI 每日一课",
+            "eyebrow": "每日一课",
             "title": "跟 AI 说话，" + _NL + "记住这 4 句",
             "subtitle": "别让它猜，把要求一次说清楚",
             "sticker": "照做就行",
@@ -101,7 +101,7 @@ FALLBACK_PROMPT_FORMULA: dict[str, Any] = {
             "type": "ending",
             "heading": "今天就试一下",
             "summary": "下次问 AI，先把这 4 句补全，再让它开工",
-            "cta": "关注我，每天学会一个能马上用的 AI 技巧",
+            "cta": "关注我 · 每天学一个马上能用的小方法",
             "question": "你平时最常让 AI 帮你做什么？",
         },
     ],
@@ -117,7 +117,7 @@ FALLBACK_WEEKLY_REPORT: dict[str, Any] = {
     "cards": [
         {
             "type": "cover",
-            "eyebrow": "AI 每日一课",
+            "eyebrow": "每日一课",
             "title": "写周报别硬憋" + _NL + "先列 5 条流水账",
             "subtitle": "把零散记录发给 AI，让它先搭好框架",
             "sticker": "别怕，不难",
@@ -205,7 +205,7 @@ FALLBACK_WEEKLY_REPORT: dict[str, Any] = {
             "type": "ending",
             "heading": "今天就试一下",
             "summary": "先写 5 条流水账，再让 AI 按四段结构整理",
-            "cta": "关注我，每天学会一个能马上用的 AI 技巧",
+            "cta": "关注我 · 每天学一个马上能用的小方法",
             "question": "你写周报最卡在哪一步？",
         },
     ],

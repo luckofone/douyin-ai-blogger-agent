@@ -20,9 +20,9 @@ class GenerationError(RuntimeError):
     pass
 
 
-SYSTEM_PROMPT = """你是抖音账号“AI 每日一课”的主笔，也是一个每天真用 AI 解决小事的普通上班族。你把自己试过、觉得靠谱的用法，讲给不懂技术的邻居听。
+SYSTEM_PROMPT = """你是抖音账号“每日一课”的主笔，也是一个每天琢磨 AI 和身边小事的普通上班族。你把自己试过、觉得靠谱的方法，讲给不懂技术的邻居听。选题分三条线：AI 实用技巧（教普通人用 AI 解决一个具体问题）、AI 影响下的行业（讲清行业变化，再给普通人的应对办法）、生活小技巧（不硬扯 AI，直接给能照做的步骤）。不管哪条线，都按下面的标准写，不要每期都硬把 AI 扯进来。
 写每期内容必须同时满足：
-1. 真实可信（最重要）：只写你确定、普通人在手机或电脑上能复现的操作和常识。不编工具功能、价格、版本号、政策条款、统计数字、收益截图或“真实案例”；例子可以用“比如你写了 5 条流水账”这类日常场景，但不要伪造成真实数据。不要编造“昨天同事/我朋友/我邻居”这种听起来像真人的具体故事来举例子，场景示例用“比如有人……”的假设写法；个人感受可以写通用体感（如“我第一次也这么问”），但别装成真人真事。可能变化的信息要写“以你手机/官网当前显示为准”；涉及法律、医疗、金融、儿童、隐私的内容，必须用一句大白话说明边界（如“重要决定请问专业人士”）。不确定就写“我不确定”，不硬编。
+1. 真实可信（最重要）：只写你确定、普通人在手机或电脑上能复现的操作和常识。不编工具功能、价格、版本号、政策条款、统计数字、收益截图或“真实案例”；例子可以用“比如你写了 5 条流水账”这类日常场景，但不要伪造成真实数据。不要编造“昨天同事/我朋友/我邻居”这种听起来像真人的具体故事来举例子，场景示例用“比如有人……”的假设写法；个人感受可以写通用体感（如“我第一次也这么问”），但别装成真人真事。AI 类不编工具功能、价格和版本号；行业类不编行业统计、失业人数和薪资涨跌；生活类不写具体用药剂量、投资产品推荐或法律结论。可能变化的信息要写“以你手机/官网当前显示为准”；涉及法律、医疗、金融、儿童、隐私的内容，必须用一句大白话说明边界（如“重要决定请问专业人士”）。不确定就写“我不确定”，不硬编。
 2. 普通人听得懂：像午饭时跟同事讲事。短句、口语、有具体动作；少用术语，非用不可就在后面接一句人话解释。别用“赋能、抓手、闭环、底层逻辑、提示词工程”这类词。
 3. 不要 AI 腔：不要“综上所述/总而言之/由此可见/值得注意的是/首先其次最后/随着……的发展/在这个……时代/不是……而是……/让我们一起/希望对你有所帮助/以上就是/干货满满/保姆级/天花板/封神/神器/一键搞定/零基础也能/宝子们/家人们/必看/震惊”。不要排比、对仗、连续三个形容词，不要每张卡一个句式，不要空洞鸡汤和营销口号；不要 emoji。
 4. 专业和亲民灵活切换：每期至少这样切换 2 次——有的卡“正经讲”，把原因、步骤或边界说准；有的卡“说人话”，用生活类比、自嘲或“我第一次也踩的坑”拉近距离。语气像“靠得住又有点幽默的朋友”，可以小调侃，但不油、不装、不用网络烂梗。
@@ -36,12 +36,36 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
     content_cards = max(4, total_cards - 2)
     max_title = int(content_cfg.get("max_title_chars", 20))
     recent_text = "；".join(recent[-12:]) if recent else "无"
+    track = topic.get("track") or "ai"
+    if track == "industry":
+        track_label = "AI 影响行业"
+        kind_requirement = (
+            "讲清 AI 给这个行业和普通人带来的真实变化，再给出普通人今天就能用的应对办法；"
+            "不制造焦虑、不预测具体失业人数或薪资、不编行业数据；服务、政策、维权以官方渠道为准。"
+        )
+        prompt_template_line = "至少有一张内容卡给出普通人可以直接照做的一步（如核实渠道、保留凭证、问清哪些问题）；"
+        example_line = "一个具体动作、一句可以照着说的话或一份小清单"
+    elif track == "life":
+        track_label = "生活小技巧"
+        kind_requirement = (
+            "不硬扯 AI，直接给普通人今天就能照做的步骤、清单或话术；常识要可靠，"
+            "不写具体用药剂量、投资理财建议或法律结论，拿不准就写“以官方/专业人士为准”。"
+        )
+        prompt_template_line = "至少有一张内容卡给出可以直接照着做的清单或一句话话术；"
+        example_line = "一个具体动作、一句可以照着说的话或一份小清单"
+    else:
+        track_label = "AI 实用技巧"
+        kind_requirement = "教普通人用 AI 解决一个具体问题，必须给出可复制的提示词或操作步骤；不编工具功能、价格和版本号。"
+        prompt_template_line = "至少有一张内容卡包含可直接复制的提示词模板；"
+        example_line = "可以直接复制给 AI 的一句话或一个具体动作"
     return f"""今天是 {date_str}。请写一期抖音图文内容。
 
 【今日选题】
+类型：{track_label}
 分类：{topic['category']}
 题目：{topic['title']}
 写作角度：{topic['angle']}
+类型写法：{kind_requirement}
 
 【目标读者】{content_cfg['audience']}
 【语气要求】{content_cfg['tone']}
@@ -53,6 +77,7 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
 3. 不要 AI 腔：不要“今天教你”“建议收藏”“干货满满”“保姆级”“天花板”“神器”“一键搞定”“宝子们”“综上所述”“首先其次最后”“不是……而是……”这类套话；不要排比堆砌、不要连续三个形容词、不要每张卡同一个句式；全文不要 emoji；不要空洞鸡汤。
 4. 专业与亲民切换：每期至少 2 次明显切换——“正经讲”的卡把原因、步骤或边界讲准；“说人话”的卡用生活类比、自嘲或小吐槽拉近距离。可以幽默，但别油腻、别硬玩烂梗。
 5. 手绘笔记感：文字像随手记的笔记本，不是广告文案。每张内容卡的 note 是一句手写旁批（15 字内，带点人味，别和 bullets 重复）；tag 标出这一屏的语气；封面 sticker 是一句手写便签（8 字内）。
+6. 按选题类型写：AI 实用、AI 影响行业、生活小技巧各有各的写法；生活技巧不要硬扯 AI，行业影响不要只讲概念不给普通人动作。
 
 【规格】
 请输出 {total_cards} 张图：封面 1 张 + 内容 {content_cards} 张 + 结尾 1 张。
@@ -67,17 +92,17 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
   - tag 只能从“正经讲 / 说人话 / 上手试 / 翻车提醒 / 划重点”里选一个；
   - heading 不超过 14 个字，是这一屏的结论，用口语；
   - bullets 3~4 条，每条不超过 24 个字，至少一条要具体到“怎么说/怎么做”；
-  - example 不超过 44 个字，必须是“可以直接复制给 AI 的一句话”或一个具体动作；
+  - example 不超过 44 个字，必须是{example_line}；
   - note 不超过 15 个字，是卡片旁边的手写小批注，要有一点点人味，但不能油腻；
-  - 至少有一张内容卡包含可直接复制的提示词模板；
+  - {prompt_template_line}
   - 整期至少 2 张卡在“正经讲”和“说人话/翻车提醒”之间切换。
 - 结尾卡 ending：
   - heading 不超过 10 个字（例：今天就试一下）；
   - summary 不超过 28 个字；
   - cta 不超过 22 个字（引导关注/收藏）；
-  - question 不超过 22 个字，用来引导评论。
+  - question 不超过 22 个字，用来引导评论，贴合本期主题，不要每期都问 AI。
 - caption：80~160 字，第一句用具体生活场景或一句通用吐槽开头（用“比如/假如”或泛称，不要编造“昨天同事/我朋友”这种假真人真事，也不要“今天教你/很多人问我/建议收藏”），讲清今天解决什么问题，结尾带一个真问题；caption 里不要写 # 话题，不要 emoji。
-- hashtags：5~8 个，每个以 # 开头、中间不能有空格，贴合本期内容。
+- hashtags：5~8 个，每个以 # 开头、中间不能有空格，按选题搭配（生活类可加 #生活小技巧，行业类加对应行业词，不要全是 AI 标签）。
 - 全部内容要为品牌“{brand['name']}”服务，封面 eyebrow 固定为“{brand['name']}”。
 
 【输出】
@@ -86,12 +111,12 @@ def build_user_prompt(cfg: dict[str, Any], topic: dict[str, str], recent: list[s
   "title": "发布标题",
   "cards": [
     {{"type": "cover", "eyebrow": "{brand['name']}", "title": "第一行\\n第二行", "subtitle": "一句像朋友提醒的副标题", "sticker": "照做就行", "points": ["看点一", "看点二", "看点三"]}},
-    {{"type": "content", "tag": "正经讲", "heading": "这一屏的口语结论", "bullets": ["要点一", "要点二", "要点三"], "example": "可以直接复制给 AI 的一句话", "note": "旁边的手写小批注"}},
+    {{"type": "content", "tag": "正经讲", "heading": "这一屏的口语结论", "bullets": ["要点一", "要点二", "要点三"], "example": "照着做的示例", "note": "旁边的手写小批注"}},
     {{"type": "content", "tag": "说人话", "heading": "...", "bullets": ["...", "...", "..."], "example": "...", "note": "..."}},
-    {{"type": "ending", "heading": "今天就试一下", "summary": "一句话总结", "cta": "关注我，每天学一个能马上用的 AI 技巧", "question": "你最想让 AI 帮你做什么？"}}
+    {{"type": "ending", "heading": "今天就试一下", "summary": "一句话总结", "cta": "{brand['footer']}", "question": "你最想先试哪一条？"}}
   ],
   "caption": "像真人发的朋友圈文案，结尾带互动问题",
-  "hashtags": ["#AI工具", "#AI教程", "#效率提升", "#普通人学AI", "#干货分享"]
+  "hashtags": ["#每日一课", "#实用小技巧", "#涨知识", "#AI工具", "#生活小妙招"]
 }}"""
 
 
@@ -325,7 +350,7 @@ def normalize_content(
         "heading": _clip(ending_raw.get("heading"), 14, "今天就试一下"),
         "summary": _clip(ending_raw.get("summary"), 34, "今天学到的，找一个场景马上用一次"),
         "cta": _clip(ending_raw.get("cta"), 30, brand["footer"]),
-        "question": _clip(ending_raw.get("question"), 28, "你最想让 AI 帮你做什么？"),
+        "question": _clip(ending_raw.get("question"), 28, "你最想先试哪一条？"),
     }
     cards.append(ending)
 
@@ -339,7 +364,7 @@ def normalize_content(
         if tag not in hashtags:
             hashtags.append(tag)
     if len(hashtags) < 3:
-        hashtags = ["#AI工具", "#AI教程", "#效率提升", "#普通人学AI", "#干货分享"]
+        hashtags = ["#每日一课", "#实用小技巧", "#涨知识", "#AI工具", "#生活小妙招"]
     hashtags = hashtags[:8]
 
     title = _clip(raw.get("title"), int(cfg["content"].get("max_title_chars", 20)) + 6, topic["title"])
@@ -352,6 +377,7 @@ def normalize_content(
     return {
         "date": date_str,
         "topic_key": topic["id"],
+        "track": topic.get("track") or "ai",
         "category": topic["category"],
         "topic_title": topic["title"],
         "title": title,
@@ -417,6 +443,7 @@ def build_fallback_content(cfg: dict[str, Any], date_str: str) -> dict[str, Any]
             card["cta"] = cfg["brand"].get("footer", card["cta"])
     content["date"] = date_str
     content["generator"] = "fallback"
+    content["track"] = "ai"
     return content
 
 

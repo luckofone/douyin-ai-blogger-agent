@@ -66,7 +66,7 @@ def setup_logging(date_str: str) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="AI 每日一课：生成图文并自动定时发布到抖音（默认 18:30 打开、19:00 自动发布）")
+    parser = argparse.ArgumentParser(description="每日一课：生成图文并自动定时发布到抖音（默认 18:30 打开、19:00 自动发布）")
     parser.add_argument("--date", default=None, help="日期 YYYY-MM-DD，默认今天")
     parser.add_argument("--force", action="store_true", help="已发布也强制重新生成/重新发布")
     parser.add_argument("--no-publish", action="store_true", help="只生成和渲染，不发布")

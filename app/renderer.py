@@ -491,7 +491,8 @@ def render_cover(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, A
     c = Canvas(PAPER, seed=101)
 
     # 背景：手绘水印 + 小涂鸦
-    c.text((1008, 118), "AI", "bold", 300, "#EFE3CF", "rt")
+    watermark = "AI" if content.get("track", "ai") != "life" else "课"
+    c.text((1008, 118), watermark, "bold", 300, "#EFE3CF", "rt")
     c.sparkle(962, 322, 22, ACCENT, angle=8)
     c.sparkle(1002, 378, 12, YELLOW, angle=-10)
     c.plus_doodle(1024, 468, 9, LINE, 2.2)
@@ -508,7 +509,7 @@ def render_cover(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, A
     # 标题（最多 3 行，自动缩小）
     explicit = [ln.strip() for ln in clean_text(card.get("title", "")).replace("\\n", "\n").split("\n") if ln.strip()]
     if not explicit:
-        explicit = [clean_text(content.get("topic_title", "AI 每日一课"))]
+        explicit = [clean_text(content.get("topic_title", "每日一课"))]
     size = 116
     lines: list[str] = []
     while size >= 72:
@@ -518,6 +519,14 @@ def render_cover(cfg: dict[str, Any], content: dict[str, Any], card: dict[str, A
         if len(lines) <= 3:
             break
         size -= 8
+    # 模型已经分好两行时，优先稍微缩小字号让每行完整放下，避免把最后一个字挤成孤零零的一行
+    if len(explicit) >= 2 and len(lines) > len(explicit):
+        fit_size = 116
+        while fit_size >= 72 and any(c.text_w(seg, "bold", fit_size) > 900 for seg in explicit):
+            fit_size -= 4
+        if fit_size >= 72:
+            size = fit_size
+            lines = explicit[:3]
     lines = lines[:3]
     line_h = round(size * 1.30)
     title_y = 330 if len(lines) <= 2 else 300
